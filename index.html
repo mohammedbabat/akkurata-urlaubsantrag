@@ -382,11 +382,11 @@
       <div class="row">
         <div>
           <label>Von</label>
-          <input type="date" id="vonDatum" />
+          <input type="date" id="vonDatum" readonly />
         </div>
         <div>
           <label>Bis</label>
-          <input type="date" id="bisDatum" />
+          <input type="date" id="bisDatum" readonly />
         </div>
       </div>
       <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:-6px 0 14px; cursor:pointer;">
@@ -406,14 +406,14 @@
 
     <div class="card">
       <h2 style="display:flex; align-items:center; justify-content:space-between;">
-        <span>Kalender-Vorschau</span>
+        <span>Zeitraum im Kalender wählen</span>
         <span style="display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px;">
           <button onclick="kalenderNavWechseln(-1)" style="background:var(--bg); border:1px solid var(--border); width:28px; height:28px; border-radius:8px; cursor:pointer; font-size:14px;">‹</button>
           <span id="antragKalenderMonatLabel" style="min-width:130px; text-align:center; color:var(--text);"></span>
           <button onclick="kalenderNavWechseln(1)" style="background:var(--bg); border:1px solid var(--border); width:28px; height:28px; border-radius:8px; cursor:pointer; font-size:14px;">›</button>
         </span>
       </h2>
-      <p style="font-size:12.5px; color:var(--text-soft); margin:-8px 0 12px;">Dein gewählter Zeitraum wird lila markiert – so siehst du, wer sonst noch Urlaub hat.</p>
+      <p style="font-size:12.5px; color:var(--text-soft); margin:-8px 0 12px;">Klicke erst den ersten Urlaubstag (Von), dann den letzten (Bis). Dein Zeitraum wird lila markiert – so siehst du, wer sonst noch Urlaub hat. <a href="#" onclick="antragZeitraumLeeren(); return false;" style="color:var(--primary);">Auswahl löschen</a></p>
       <div id="antragKalenderGrid"></div>
       <div style="display:flex; gap:16px; margin-top:14px; font-size:12px; color:var(--text-soft); flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:5px;"><span style="width:9px;height:9px;background:#7c3aed;border-radius:2px;display:inline-block;"></span> Dein Antrag (Vorschau)</div>
@@ -2062,6 +2062,27 @@ function kalenderNavWechseln(delta) {
   renderTeamKalender();
 }
 
+// Ein Kalender: Klick auf Tag setzt Von, zweiter Klick setzt Bis
+function waehleAntragTag(tagIso) {
+  const vonEl = document.getElementById("vonDatum");
+  const bisEl = document.getElementById("bisDatum");
+  if (!vonEl.value || bisEl.value || tagIso < vonEl.value) {
+    vonEl.value = tagIso;
+    bisEl.value = "";
+    vonEl.dispatchEvent(new Event("change"));
+  } else {
+    bisEl.value = tagIso;
+    bisEl.dispatchEvent(new Event("change"));
+  }
+}
+
+function antragZeitraumLeeren() {
+  document.getElementById("vonDatum").value = "";
+  document.getElementById("bisDatum").value = "";
+  aktualisiereTageAnzeige();
+  renderTeamKalender();
+}
+
 function istInVorschau(tagIso, prefix) {
   if (prefix !== "antrag") return false;
   const von = document.getElementById("vonDatum").value;
@@ -2123,7 +2144,7 @@ function baueKalenderHtml(prefix) {
 
     html += `
       <div class="kal-day ${istAndererMonat ? 'andere-monat' : ''} ${eintraege.length ? 'hat-eintrag' : ''} ${feiertag ? 'ist-feiertag' : ''} ${istHeute ? 'ist-heute' : ''} ${inVorschau ? 'vorschau' : ''}"
-           ${eintraege.length ? `onclick="zeigeKalenderTag('${tagIso}','${prefix}')"` : ''}>
+           ${prefix === 'antrag' ? `onclick="waehleAntragTag('${tagIso}')" style="cursor:pointer;"` : (eintraege.length ? `onclick="zeigeKalenderTag('${tagIso}','${prefix}')"` : '')}>
         <div class="kal-daynum">${istHeute ? `<span class="kal-heute-kreis">${tag.getDate()}</span>` : tag.getDate()}</div>
         ${inVorschau ? '<div class="kal-vorschau-tag">Dein Antrag</div>' : ''}
         ${pillsUndFeiertag}
@@ -2180,7 +2201,7 @@ function baueWochenHtml(prefix) {
     }).join("");
 
     html += `
-      <div class="kal-week-day ${istHeute ? 'ist-heute' : ''} ${istInVorschau(tagIso, prefix) ? 'vorschau' : ''}">
+      <div class="kal-week-day ${istHeute ? 'ist-heute' : ''} ${istInVorschau(tagIso, prefix) ? 'vorschau' : ''}" ${prefix === 'antrag' ? `onclick="waehleAntragTag('${tagIso}')" style="cursor:pointer;"` : ''}>
         <div class="kal-week-day-head">${wochentage[i]} · ${istHeute ? `<span class="kal-heute-kreis">${tag.getDate()}.${tag.getMonth()+1}.</span>` : `${tag.getDate()}.${tag.getMonth()+1}.`}</div>
         ${istInVorschau(tagIso, prefix) ? '<div class="kal-vorschau-tag" style="margin-bottom:3px;">Dein Antrag</div>' : ''}
         ${feiertagHtml}
