@@ -237,6 +237,10 @@
   .kal-pill.genehmigt { background: var(--primary); }
   .kal-pill.ausstehend { background: var(--warning); }
   .kal-pill.feiertag { background: #fbbf24; color: #4a2c00; }
+  .kal-day.vorschau { background: #ede9fe; border: 1.5px solid #7c3aed; }
+  .kal-day.vorschau .kal-daynum { color: #5b21b6; font-weight: 700; }
+  .kal-week-day.vorschau { background: #ede9fe; border: 1.5px solid #7c3aed; }
+  .kal-vorschau-tag { display:inline-block; font-size:10px; font-weight:700; color:#fff; background:#7c3aed; border-radius:4px; padding:1px 5px; margin-top:2px; }
   .kal-day.ist-feiertag { background: #fffbeb; }
   .kal-day.ist-heute { background: var(--primary-light); border: 1.5px solid var(--primary); }
   .kal-heute-kreis {
@@ -398,6 +402,25 @@
       <label>Kommentar (optional)</label>
       <textarea id="kommentar" rows="2"></textarea>
       <button class="primary" id="submitBtn">Antrag senden</button>
+    </div>
+
+    <div class="card">
+      <h2 style="display:flex; align-items:center; justify-content:space-between;">
+        <span>Kalender-Vorschau</span>
+        <span style="display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px;">
+          <button onclick="kalenderNavWechseln(-1)" style="background:var(--bg); border:1px solid var(--border); width:28px; height:28px; border-radius:8px; cursor:pointer; font-size:14px;">‹</button>
+          <span id="antragKalenderMonatLabel" style="min-width:130px; text-align:center; color:var(--text);"></span>
+          <button onclick="kalenderNavWechseln(1)" style="background:var(--bg); border:1px solid var(--border); width:28px; height:28px; border-radius:8px; cursor:pointer; font-size:14px;">›</button>
+        </span>
+      </h2>
+      <p style="font-size:12.5px; color:var(--text-soft); margin:-8px 0 12px;">Dein gewählter Zeitraum wird lila markiert – so siehst du, wer sonst noch Urlaub hat.</p>
+      <div id="antragKalenderGrid"></div>
+      <div style="display:flex; gap:16px; margin-top:14px; font-size:12px; color:var(--text-soft); flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:5px;"><span style="width:9px;height:9px;background:#7c3aed;border-radius:2px;display:inline-block;"></span> Dein Antrag (Vorschau)</div>
+        <div style="display:flex; align-items:center; gap:5px;"><span style="width:9px;height:9px;background:var(--primary);border-radius:2px;display:inline-block;"></span> Genehmigt</div>
+        <div style="display:flex; align-items:center; gap:5px;"><span style="width:9px;height:9px;background:var(--warning);border-radius:2px;display:inline-block;"></span> Ausstehend</div>
+        <div style="display:flex; align-items:center; gap:5px;"><span style="width:9px;height:9px;background:#fbbf24;border-radius:2px;display:inline-block;"></span> Feiertag</div>
+      </div>
     </div>
   </div>
 
@@ -1265,6 +1288,15 @@ function aktualisiereTageAnzeige() {
 ["vonDatum", "bisDatum", "halbtag"].forEach(id => {
   document.getElementById(id).addEventListener("change", aktualisiereTageAnzeige);
 });
+["vonDatum", "bisDatum"].forEach(id => {
+  const el = document.getElementById(id);
+  const vorschau = () => {
+    if (id === "vonDatum") kalenderZuVorschauSpringen();
+    renderTeamKalender();
+  };
+  el.addEventListener("change", vorschau);
+  el.addEventListener("input", vorschau);
+});
 
 document.getElementById("submitBtn").addEventListener("click", async () => {
   const von = document.getElementById("vonDatum").value;
@@ -1327,6 +1359,7 @@ document.getElementById("submitBtn").addEventListener("click", async () => {
     document.getElementById("kommentar").value = "";
     document.getElementById("halbtag").checked = false;
     aktualisiereTageAnzeige();
+    renderTeamKalender();
     loadUebersichtUndHistorie();
     if (istAdmin) loadAdminTeamDaten();
   } catch (err) {
@@ -1360,6 +1393,8 @@ function starteBearbeitung(itemId, von, bis, urlaubsart, kommentar, anzahlTage) 
   document.getElementById("neuerAntragTitel").textContent = "Antrag bearbeiten";
   document.querySelector('.tab-btn[data-tab="neuerAntrag"]').click();
   aktualisiereTageAnzeige();
+  kalenderZuVorschauSpringen();
+  renderTeamKalender();
 }
 
 function starteErneuteBeantragung(von, bis, urlaubsart, kommentar, anzahlTage) {
@@ -1373,6 +1408,8 @@ function starteErneuteBeantragung(von, bis, urlaubsart, kommentar, anzahlTage) {
   document.getElementById("neuerAntragTitel").textContent = "Neuer Urlaubsantrag";
   document.querySelector('.tab-btn[data-tab="neuerAntrag"]').click();
   aktualisiereTageAnzeige();
+  kalenderZuVorschauSpringen();
+  renderTeamKalender();
 }
 
 async function zurueckziehen(itemId) {
@@ -2018,11 +2055,30 @@ function kalenderNavWechseln(delta) {
   } else {
     kalenderMonat = new Date(kalenderMonat.getFullYear(), kalenderMonat.getMonth() + delta, 1);
   }
-  ["admin", "hr", "user"].forEach(prefix => {
+  ["admin", "hr", "user", "antrag"].forEach(prefix => {
     const el = document.getElementById(prefix + "KalenderAuswahl");
     if (el) el.innerHTML = "";
   });
   renderTeamKalender();
+}
+
+function istInVorschau(tagIso, prefix) {
+  if (prefix !== "antrag") return false;
+  const von = document.getElementById("vonDatum").value;
+  const bis = document.getElementById("bisDatum").value;
+  if (!von) return false;
+  const ende = (bis && bis >= von) ? bis : von;
+  return tagIso >= von && tagIso <= ende;
+}
+
+// Springt mit dem Kalender in den Monat/die Woche des gewaehlten Von-Datums
+function kalenderZuVorschauSpringen() {
+  const von = document.getElementById("vonDatum").value;
+  if (!von) return;
+  const d = new Date(von + "T00:00:00");
+  if (isNaN(d)) return;
+  kalenderMonat = new Date(d.getFullYear(), d.getMonth(), 1);
+  kalenderWoche = montagDerWoche(d);
 }
 
 function baueKalenderHtml(prefix) {
@@ -2060,14 +2116,16 @@ function baueKalenderHtml(prefix) {
     const tagIso = localDatumIso(tag);
     const istHeute = tagIso === localDatumIso(new Date());
     const feiertag = istFeiertag(tagIso);
+    const inVorschau = istInVorschau(tagIso, prefix);
     const pillsUndFeiertag = feiertag
       ? `<div class="kal-pill feiertag" title="${feiertag.name}">${feiertag.name}</div>${pills}`
       : pills;
 
     html += `
-      <div class="kal-day ${istAndererMonat ? 'andere-monat' : ''} ${eintraege.length ? 'hat-eintrag' : ''} ${feiertag ? 'ist-feiertag' : ''} ${istHeute ? 'ist-heute' : ''}"
+      <div class="kal-day ${istAndererMonat ? 'andere-monat' : ''} ${eintraege.length ? 'hat-eintrag' : ''} ${feiertag ? 'ist-feiertag' : ''} ${istHeute ? 'ist-heute' : ''} ${inVorschau ? 'vorschau' : ''}"
            ${eintraege.length ? `onclick="zeigeKalenderTag('${tagIso}','${prefix}')"` : ''}>
         <div class="kal-daynum">${istHeute ? `<span class="kal-heute-kreis">${tag.getDate()}</span>` : tag.getDate()}</div>
+        ${inVorschau ? '<div class="kal-vorschau-tag">Dein Antrag</div>' : ''}
         ${pillsUndFeiertag}
         ${mehr}
       </div>
@@ -2078,7 +2136,7 @@ function baueKalenderHtml(prefix) {
 
 function renderTeamKalender() {
   const monatsNamen = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
-  ["admin", "hr", "user"].forEach(prefix => {
+  ["admin", "hr", "user", "antrag"].forEach(prefix => {
     const grid = document.getElementById(prefix + "KalenderGrid");
     if (!grid) return;
     const label = document.getElementById(prefix + "KalenderMonatLabel");
@@ -2122,8 +2180,9 @@ function baueWochenHtml(prefix) {
     }).join("");
 
     html += `
-      <div class="kal-week-day ${istHeute ? 'ist-heute' : ''}">
+      <div class="kal-week-day ${istHeute ? 'ist-heute' : ''} ${istInVorschau(tagIso, prefix) ? 'vorschau' : ''}">
         <div class="kal-week-day-head">${wochentage[i]} · ${istHeute ? `<span class="kal-heute-kreis">${tag.getDate()}.${tag.getMonth()+1}.</span>` : `${tag.getDate()}.${tag.getMonth()+1}.`}</div>
+        ${istInVorschau(tagIso, prefix) ? '<div class="kal-vorschau-tag" style="margin-bottom:3px;">Dein Antrag</div>' : ''}
         ${feiertagHtml}
         ${namenHtml || '<div style="font-size:11px; color:var(--text-soft);">Kein Urlaub</div>'}
       </div>
