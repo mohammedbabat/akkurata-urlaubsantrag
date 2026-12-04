@@ -387,7 +387,7 @@
       </div>
       <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:-6px 0 14px; cursor:pointer;">
         <input type="checkbox" id="halbtag" style="width:auto; margin:0;" />
-        Nur ein halber Tag (0,5 Tage)
+        Nur halbe Tage (jeder Arbeitstag im Zeitraum zählt 0,5)
       </label>
       <div id="tageAnzeige" style="display:none; background:var(--primary-light); color:var(--primary-dark); border-radius:10px; padding:10px 14px; margin:-6px 0 16px; font-size:14px; font-weight:600;"></div>
       <label>Urlaubsart</label>
@@ -1012,6 +1012,12 @@ function arbeitstageFuerEmail(email) {
   return parseArbeitstage(eintraege[0].fields.Arbeitstage);
 }
 
+// Urlaubstage fuer einen Antrag: bei "halbe Tage" zaehlt jeder Arbeitstag im Zeitraum nur 0,5
+function berechneAntragTage(von, bis, halbtag) {
+  const volle = berechneTage(von, bis);
+  return halbtag ? volle / 2 : volle;
+}
+
 function berechneTage(von, bis, arbeitstage) {
   const tageSet = arbeitstage || meineArbeitstage;
   const start = new Date(von);
@@ -1207,12 +1213,12 @@ function renderHistorieListe(items) {
 // ============================================================
 function historieBearbeiten(itemId) {
   const f = window.historieItemsMap[itemId];
-  starteBearbeitung(itemId, isoZuDateInput(f.VonDatum), isoZuDateInput(f.BisDatum), f.Urlaubsart, f.Kommentar);
+  starteBearbeitung(itemId, isoZuDateInput(f.VonDatum), isoZuDateInput(f.BisDatum), f.Urlaubsart, f.Kommentar, f.AnzahlTage);
 }
 
 function historieErneutBeantragen(itemId) {
   const f = window.historieItemsMap[itemId];
-  starteErneuteBeantragung(isoZuDateInput(f.VonDatum), isoZuDateInput(f.BisDatum), f.Urlaubsart, f.Kommentar);
+  starteErneuteBeantragung(isoZuDateInput(f.VonDatum), isoZuDateInput(f.BisDatum), f.Urlaubsart, f.Kommentar, f.AnzahlTage);
 }
 
 function isoZuDateInput(iso) {
@@ -1243,13 +1249,16 @@ function aktualisiereTageAnzeige() {
     return;
   }
 
-  const tage = halbtag ? 0.5 : berechneTage(von, bis);
+  const tage = berechneAntragTage(von, bis, halbtag);
+  const volleTage = berechneTage(von, bis);
   anzeige.style.background = "var(--primary-light)";
   anzeige.style.color = "var(--primary-dark)";
   anzeige.style.display = "block";
   anzeige.textContent = tage === 0
     ? "0 Werktage in diesem Zeitraum (nur Wochenende/Feiertage)."
-    : `${tage % 1 === 0 ? tage : tage.toString().replace(".", ",")} Werktag${tage === 1 ? "" : "e"} (Wochenenden${meineArbeitstage.length < 5 ? ", arbeitsfreie Tage" : ""} und Feiertage schon abgezogen)`;
+    : halbtag
+      ? `${volleTage} Arbeitstag${volleTage === 1 ? "" : "e"} × 0,5 = ${tage.toString().replace(".", ",")} Urlaubstag${tage === 1 ? "" : "e"} (Wochenenden und Feiertage schon abgezogen)`
+      : `${tage % 1 === 0 ? tage : tage.toString().replace(".", ",")} Werktag${tage === 1 ? "" : "e"} (Wochenenden${meineArbeitstage.length < 5 ? ", arbeitsfreie Tage" : ""} und Feiertage schon abgezogen)`;
   if (!feiertageGeladen) anzeige.textContent += " – Achtung: Feiertage konnten nicht geladen werden, die Anzahl kann zu hoch sein.";
 }
 
@@ -1274,7 +1283,11 @@ document.getElementById("submitBtn").addEventListener("click", async () => {
   btn.textContent = editItemId ? "Wird gespeichert..." : "Wird gesendet...";
 
   try {
-    const tage = halbtag ? 0.5 : berechneTage(von, bis);
+    const tage = berechneAntragTage(von, bis, halbtag);
+    if (tage === 0) {
+      showError(new Error("Im gewählten Zeitraum liegt kein Arbeitstag (nur Wochenende oder Feiertage)."));
+      return;
+    }
     const fields = {
       VonDatum: new Date(von).toISOString(),
       BisDatum: new Date(bis).toISOString(),
@@ -1324,32 +1337,38 @@ document.getElementById("submitBtn").addEventListener("click", async () => {
   }
 });
 
+// Erkennt, ob ein gespeicherter Antrag mit "halbe Tage" gestellt wurde
+function istHalbtagAntrag(von, bis, anzahlTage, arbeitstage) {
+  const volle = berechneTage(von, bis, arbeitstage);
+  return volle > 0 && Number(anzahlTage) > 0 && Number(anzahlTage) * 2 === volle;
+}
+
 function beendeBearbeitungsModus() {
   editItemId = null;
   document.getElementById("submitBtn").textContent = "Antrag senden";
   document.getElementById("neuerAntragTitel").textContent = "Neuer Urlaubsantrag";
 }
 
-function starteBearbeitung(itemId, von, bis, urlaubsart, kommentar) {
+function starteBearbeitung(itemId, von, bis, urlaubsart, kommentar, anzahlTage) {
   editItemId = itemId;
   document.getElementById("vonDatum").value = von;
   document.getElementById("bisDatum").value = bis;
   document.getElementById("urlaubsart").value = urlaubsart;
   document.getElementById("kommentar").value = kommentar || "";
-  document.getElementById("halbtag").checked = false;
+  document.getElementById("halbtag").checked = istHalbtagAntrag(von, bis, anzahlTage);
   document.getElementById("submitBtn").textContent = "Änderungen speichern";
   document.getElementById("neuerAntragTitel").textContent = "Antrag bearbeiten";
   document.querySelector('.tab-btn[data-tab="neuerAntrag"]').click();
   aktualisiereTageAnzeige();
 }
 
-function starteErneuteBeantragung(von, bis, urlaubsart, kommentar) {
+function starteErneuteBeantragung(von, bis, urlaubsart, kommentar, anzahlTage) {
   editItemId = null;
   document.getElementById("vonDatum").value = von;
   document.getElementById("bisDatum").value = bis;
   document.getElementById("urlaubsart").value = urlaubsart;
   document.getElementById("kommentar").value = kommentar || "";
-  document.getElementById("halbtag").checked = false;
+  document.getElementById("halbtag").checked = istHalbtagAntrag(von, bis, anzahlTage);
   document.getElementById("submitBtn").textContent = "Antrag senden";
   document.getElementById("neuerAntragTitel").textContent = "Neuer Urlaubsantrag";
   document.querySelector('.tab-btn[data-tab="neuerAntrag"]').click();
@@ -1751,12 +1770,15 @@ function berechneAngepassteWerte(f, krankVonEingabe, krankBisEingabe) {
   const at = arbeitstageFuerEmail(f.AntragstellerEmail);
   const originalVon = isoZuDateInput(f.VonDatum);
   const originalBis = isoZuDateInput(f.BisDatum);
+  // Bei Antraegen mit "halbe Tage" zaehlt jeder Arbeitstag nur 0,5
+  const faktor = istHalbtagAntrag(originalVon, originalBis, f.AnzahlTage, at) ? 0.5 : 1;
+  const bt = (von, bis) => berechneTage(von, bis, at) * faktor;
   // Auf den urspruenglichen Zeitraum begrenzen, falls Admin einen weiteren Bereich eingibt
   const kVon = krankVonEingabe < originalVon ? originalVon : krankVonEingabe;
   const kBis = krankBisEingabe > originalBis ? originalBis : krankBisEingabe;
   if (kVon > kBis) return null;
 
-  const gutgeschrieben = berechneTage(kVon, kBis, at);
+  const gutgeschrieben = bt(kVon, kBis, at);
   const decktAnfang = kVon <= originalVon;
   const decktEnde = kBis >= originalBis;
 
@@ -1766,12 +1788,12 @@ function berechneAngepassteWerte(f, krankVonEingabe, krankBisEingabe) {
   if (decktAnfang) {
     const neuVonDate = localDateFromIso(kBis); neuVonDate.setDate(neuVonDate.getDate() + 1);
     const neuVon = localDatumIso(neuVonDate);
-    return { fall: "anfang", gutgeschrieben, neuVon, neuBis: originalBis, neueTage: berechneTage(neuVon, originalBis, at), zweitesSegment: null };
+    return { fall: "anfang", gutgeschrieben, neuVon, neuBis: originalBis, neueTage: bt(neuVon, originalBis, at), zweitesSegment: null };
   }
   if (decktEnde) {
     const neuBisDate = localDateFromIso(kVon); neuBisDate.setDate(neuBisDate.getDate() - 1);
     const neuBis = localDatumIso(neuBisDate);
-    return { fall: "ende", gutgeschrieben, neuVon: originalVon, neuBis, neueTage: berechneTage(originalVon, neuBis, at), zweitesSegment: null };
+    return { fall: "ende", gutgeschrieben, neuVon: originalVon, neuBis, neueTage: bt(originalVon, neuBis, at), zweitesSegment: null };
   }
   // Krankheit liegt mitten im Urlaub -> Antrag wird in zwei Abschnitte geteilt
   const ersteBisDate = localDateFromIso(kVon); ersteBisDate.setDate(ersteBisDate.getDate() - 1);
@@ -1781,8 +1803,8 @@ function berechneAngepassteWerte(f, krankVonEingabe, krankBisEingabe) {
 
   return {
     fall: "mitte", gutgeschrieben,
-    neuVon: originalVon, neuBis: ersteBis, neueTage: berechneTage(originalVon, ersteBis, at),
-    zweitesSegment: { von: zweiteVon, bis: originalBis, tage: berechneTage(zweiteVon, originalBis, at) }
+    neuVon: originalVon, neuBis: ersteBis, neueTage: bt(originalVon, ersteBis, at),
+    zweitesSegment: { von: zweiteVon, bis: originalBis, tage: bt(zweiteVon, originalBis, at) }
   };
 }
 
