@@ -394,6 +394,7 @@
         Nur halbe Tage (jeder Arbeitstag im Zeitraum zählt 0,5)
       </label>
       <div id="tageAnzeige" style="display:none; background:var(--primary-light); color:var(--primary-dark); border-radius:10px; padding:10px 14px; margin:-6px 0 16px; font-size:14px; font-weight:600;"></div>
+      <div id="restAnzeige" style="display:none; margin:-6px 0 16px;"></div>
       <label>Urlaubsart</label>
       <select id="urlaubsart">
         <option>Erholungsurlaub</option>
@@ -1254,11 +1255,61 @@ let editItemId = null; // gesetzt, wenn gerade ein bestehender Antrag bearbeitet
 // ============================================================
 // LIVE-ANZEIGE DER TAGE (Neuer Antrag)
 // ============================================================
+// Resturlaub eines Jahres (ohne Sonderurlaub); ausserId = gerade bearbeiteter Antrag
+function restFuerJahr(jahr, ausserId) {
+  const eintrag = meinAnspruchProJahr[jahr];
+  if (!eintrag) return null;
+  const gesamt = (eintrag.anspruch || 0) + (eintrag.uebertrag || 0);
+  if (!gesamt) return null;
+  let belegt = 0;
+  meineAntraegeCache.forEach(item => {
+    const f = item.fields;
+    if (ausserId && String(item.id) === String(ausserId)) return;
+    if (new Date(f.VonDatum).getFullYear() !== jahr) return;
+    if (f.Urlaubsart === "Sonderurlaub") return;
+    if (f.Status === "Genehmigt" || f.Status === "Ausstehend") belegt += (f.AnzahlTage || 0);
+  });
+  return gesamt - belegt;
+}
+
+function fmtTage(n) {
+  return (Math.round(n * 10) / 10).toString().replace(".", ",");
+}
+
+function aktualisiereRestAnzeige(von, bis, halbtag) {
+  const el = document.getElementById("restAnzeige");
+  if (!el) return;
+  if (!von || !bis || new Date(bis) < new Date(von)) { el.style.display = "none"; return; }
+  const sonder = document.getElementById("urlaubsart").value === "Sonderurlaub";
+  const j1 = Number(von.slice(0, 4)), j2 = Number(bis.slice(0, 4));
+  const zeilen = [];
+  for (let j = j1; j <= j2; j++) {
+    const abschnittVon = j === j1 ? von : `${j}-01-01`;
+    const abschnittBis = j === j2 ? bis : `${j}-12-31`;
+    const tage = berechneAntragTage(abschnittVon, abschnittBis, halbtag);
+    const rest = restFuerJahr(j, typeof editItemId !== "undefined" ? editItemId : null);
+    let text;
+    if (sonder) {
+      text = `${fmtTage(tage)} Tag${tage === 1 ? "" : "e"} Sonderurlaub – zählt nicht gegen deinen Anspruch`;
+    } else if (rest === null) {
+      text = `${fmtTage(tage)} Tag${tage === 1 ? "" : "e"} – für ${j} ist noch kein Urlaubsanspruch hinterlegt`;
+    } else {
+      const danach = rest - tage;
+      const farbe = danach < 0 ? "var(--danger)" : "inherit";
+      text = `${fmtTage(tage)} Tag${tage === 1 ? "" : "e"} · Rest vorher ${fmtTage(rest)} · <strong style="color:${farbe};">Rest danach ${fmtTage(danach)}</strong>${danach < 0 ? " (nicht genug Urlaub!)" : ""}`;
+    }
+    zeilen.push(`<div style="display:flex; gap:10px; padding:4px 0;"><strong style="min-width:42px;">${j}</strong><span>${text}</span></div>`);
+  }
+  el.innerHTML = zeilen.join("");
+  el.style.cssText = "display:block; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:8px 14px; margin:-6px 0 16px; font-size:13.5px;";
+}
+
 function aktualisiereTageAnzeige() {
   const von = document.getElementById("vonDatum").value;
   const bis = document.getElementById("bisDatum").value;
   const halbtag = document.getElementById("halbtag").checked;
   const anzeige = document.getElementById("tageAnzeige");
+  aktualisiereRestAnzeige(von, bis, halbtag);
 
   if (!von || !bis) {
     anzeige.style.display = "none";
@@ -1285,7 +1336,7 @@ function aktualisiereTageAnzeige() {
   if (!feiertageGeladen) anzeige.textContent += " – Achtung: Feiertage konnten nicht geladen werden, die Anzahl kann zu hoch sein.";
 }
 
-["vonDatum", "bisDatum", "halbtag"].forEach(id => {
+["vonDatum", "bisDatum", "halbtag", "urlaubsart"].forEach(id => {
   document.getElementById(id).addEventListener("change", aktualisiereTageAnzeige);
 });
 ["vonDatum", "bisDatum"].forEach(id => {
